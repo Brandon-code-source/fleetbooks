@@ -5,7 +5,6 @@ from datetime import date
 
 class SwapCarCreate(BaseModel):
     name: str
-    stock_number: str
     chassis_number: str
     license_plate: Optional[str] = None
     is_registered: bool = False
@@ -19,10 +18,8 @@ class CarCreate(BaseModel):
     name: str
     chassis_number: str
     license_plate: Optional[str] = None
-
     is_registered: bool = False
     registration_book_location: Optional[str] = None
-
     buy_price: float
     sell_price: Optional[float] = None
 
@@ -48,16 +45,23 @@ class CustomerOut(BaseModel):
 class PaymentCreate(BaseModel):
     sale_id: int
     amount: float
-    currency: str
-    payment_date: date
-    note: str | None = None
+    currency: str = "USD"
+    payment_date: Optional[date] = None
+    note: Optional[str] = None
+
+    @field_validator("amount")
+    @classmethod
+    def amount_positive(cls, v):
+        if v <= 0:
+            raise ValueError("amount must be greater than 0")
+        return v
 
 
 class SaleCreate(BaseModel):
     customer_id: int
-    stock_number: str
+    car_id: int  # ✅ main.py expects this
 
-    sale_type: str
+    sale_type: str  # CASH | CREDIT | SWAP | SWAP_TOPUP
     sale_price: float
     currency: str = "USD"
 
@@ -75,3 +79,15 @@ class SaleCreate(BaseModel):
         if v < 0:
             raise ValueError("values cannot be negative")
         return v
+
+
+class CarUpdate(BaseModel):
+    stock_number: Optional[str] = None
+    name: Optional[str] = None
+    chassis_number: Optional[str] = None
+    license_plate: Optional[str] = None
+    is_registered: Optional[bool] = None
+    registration_book_location: Optional[str] = None
+    buy_price: Optional[float] = None
+    sell_price: Optional[float] = None
+    status: Optional[str] = None  # IN_STOCK / ON_CREDIT / SOLD

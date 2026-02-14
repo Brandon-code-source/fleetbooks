@@ -8,7 +8,7 @@ class Car(Base):
     id = Column(Integer, primary_key=True, index=True)
 
     name = Column(String, nullable=False)
-
+    stock_number = Column(String, nullable=False, unique=True)
     chassis_number = Column(String, nullable=False, unique=True)
     license_plate = Column(String, nullable=True)
 

@@ -1,16 +1,33 @@
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
+from typing import List
 
 from database import engine, Base, SessionLocal
 from models.car import Car
-from schemas import CarCreate, CustomerCreate, CustomerOut, SaleCreate, PaymentCreate
 from models.customer import Customer
-from typing import List
 from models.sale import Sale
 from models.payment import Payment
-
+from schemas import (
+    CarCreate,
+    CustomerCreate,
+    CustomerOut,
+    SaleCreate,
+    PaymentCreate,
+    CarUpdate,
+)
 
 app = FastAPI()
+
+# ✅ CORS (frontend can call backend)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 Base.metadata.create_all(bind=engine)
 
 
@@ -27,80 +44,35 @@ def root():
     return {"status": "FleetBooks backend running ✅"}
 
 
-@app.post("/sales")
-def create_sale(sale: SaleCreate, db: Session = Depends(get_db)):
-
-    # Check car exists
-    car = db.query(Car).filter(Car.id == sale.car_id).first()
-    if not car:
-        return {"error": "Car not found"}
-
-    # Check customer exists
-    customer = db.query(Customer).filter(Customer.id == sale.customer_id).first()
-    if not customer:
-        return {"error": "Customer not found"}
-
-    # Prevent double-selling
-    existing_sale = db.query(Sale).filter(Sale.car_id == sale.car_id).first()
-    if existing_sale:
-        return {"error": "This car already has a sale record"}
-
-    swap_in_car_id = None
-    if sale.sale_type in ["SWAP", "TOP_UP"]:
-        if sale.swap_car is None:
-            return {"error", "swap_car  details are required for SWAP/TOP_UP"}
-        swap_car = Car(
-            name=sale.swap_car.name,
-            chassis_number=sale.swap_car.chassis_number,
-            license_plate=sale.swap_car.license_plate,
-            is_registered=sale.swap_car.is_registered,
-            registration_book_location=sale.swap_car.registration_book_location,
-            buy_price=sale.swap_car.buy_price,
-            sell_price=sale.swap_car.sell_price,
-            status="IN_STOCK",
-        )
-        db.add(swap_car)
-        db.commit()
-        db.refresh(swap_car)
-        swap_in_car_id = swap_in_car_id
-
-    total_paid = sale.deposit + sale.swap_value
-    if total_paid > sale.sale_price:
-        return {"error": "deposit + swap_value cannot exceed sale_price"}
-
-    balance = sale.sale_price - total_paid
-    status = "PAID" if balance == 0 else "OPEN"
-
-    new_sale = Sale(
-        customer_id=sale.customer_id,
-        car_id=sale.car_id,
-        sale_type=sale.sale_type,
-        sale_price=sale.sale_price,
-        currency=sale.currency,
-        deposit=sale.deposit,
-        swap_value=sale.swap_value,
-        balance=balance,
-        due_date=sale.due_date,
-        status=status,
-    )
-
-    # Update inventory status
-    if balance == 0:
-        car.status = "SOLD"
-    else:
-        car.status = "ON_CREDIT"
-
-    db.add(new_sale)
-    db.commit()
-    db.refresh(new_sale)
-    return new_sale
-
-
+# ----------------------------
+# Cars
+# ----------------------------
 @app.get("/cars")
 def list_cars(db: Session = Depends(get_db)):
     return db.query(Car).all()
 
 
+@app.post("/cars")
+def create_car(car: CarCreate, db: Session = Depends(get_db)):
+    new_car = Car(
+        name=car.name,
+        stock_number=car.stock_number,
+        chassis_number=car.chassis_number,
+        license_plate=car.license_plate,
+        is_registered=car.is_registered,
+        registration_book_location=car.registration_book_location,
+        buy_price=car.buy_price,
+        sell_price=car.sell_price,
+    )
+    db.add(new_car)
+    db.commit()
+    db.refresh(new_car)
+    return new_car
+
+
+# ----------------------------
+# Customers
+# ----------------------------
 @app.post("/customers", response_model=CustomerOut)
 def create_customer(customer: CustomerCreate, db: Session = Depends(get_db)):
     new_customer = Customer(
@@ -120,35 +92,101 @@ def list_customers(db: Session = Depends(get_db)):
     return db.query(Customer).all()
 
 
+# ----------------------------
+# Sales
+# ----------------------------
 @app.get("/sales")
 def list_sales(db: Session = Depends(get_db)):
     return db.query(Sale).all()
 
 
-@app.post("/cars")
-def create_car(car: CarCreate, db: Session = Depends(get_db)):
-    new_car = Car(
-        name=car.name,
-        chassis_number=car.chassis_number,
-        license_plate=car.license_plate,
-        is_registered=car.is_registered,
-        registration_book_location=car.registration_book_location,
-        buy_price=car.buy_price,
-        sell_price=car.sell_price,
+@app.post("/sales")
+def create_sale(sale: SaleCreate, db: Session = Depends(get_db)):
+
+    car = db.query(Car).filter(Car.id == sale.car_id).first()
+    if not car:
+        raise HTTPException(status_code=404, detail="Car not found")
+
+    customer = db.query(Customer).filter(Customer.id == sale.customer_id).first()
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    existing_sale = db.query(Sale).filter(Sale.car_id == sale.car_id).first()
+    if existing_sale:
+        raise HTTPException(
+            status_code=400, detail="This car already has a sale record"
+        )
+
+    swap_in_car_id = None
+    if sale.sale_type in ["SWAP", "SWAP_TOPUP"]:
+        if sale.swap_car is None:
+            raise HTTPException(
+                status_code=400,
+                detail="swap_car details are required for SWAP/SWAP_TOPUP",
+            )
+
+        swap_car = Car(
+            name=sale.swap_car.name,
+            chassis_number=sale.swap_car.chassis_number,
+            license_plate=sale.swap_car.license_plate,
+            is_registered=sale.swap_car.is_registered,
+            registration_book_location=sale.swap_car.registration_book_location,
+            buy_price=sale.swap_car.buy_price,
+            sell_price=sale.swap_car.sell_price,
+            status="IN_STOCK",
+        )
+        db.add(swap_car)
+        db.commit()
+        db.refresh(swap_car)
+
+        swap_in_car_id = (
+            swap_car.id
+        )  # ✅ FIXED (if you add column later, you can store it)
+
+    total_paid = sale.deposit + sale.swap_value
+    if total_paid > sale.sale_price:
+        raise HTTPException(
+            status_code=400, detail="deposit + swap_value cannot exceed sale_price"
+        )
+
+    balance = sale.sale_price - total_paid
+    status = "PAID" if balance == 0 else "OPEN"
+
+    new_sale = Sale(
+        customer_id=sale.customer_id,
+        car_id=sale.car_id,
+        sale_type=sale.sale_type,
+        sale_price=sale.sale_price,
+        currency=sale.currency,
+        deposit=sale.deposit,
+        swap_value=sale.swap_value,
+        balance=balance,
+        due_date=sale.due_date,
+        notes=sale.notes,
+        status=status,
+        # swap_in_car_id=swap_in_car_id,  # add to model later if you want
     )
-    db.add(new_car)
+
+    car.status = "SOLD" if balance == 0 else "ON_CREDIT"
+
+    db.add(new_sale)
     db.commit()
-    db.refresh(new_car)
-    return new_car
+    db.refresh(new_sale)
+    return new_sale
 
 
+# ----------------------------
+# Payments
+# ----------------------------
 @app.post("/payments")
 def create_payment(payment: PaymentCreate, db: Session = Depends(get_db)):
     sale = db.query(Sale).filter(Sale.id == payment.sale_id).first()
     if not sale:
-        return {"error": "Sale not found"}
+        raise HTTPException(status_code=404, detail="Sale not found")
 
-    # Reduce balance
+    if payment.amount <= 0:
+        raise HTTPException(status_code=400, detail="Payment amount must be > 0")
+
     sale.balance -= payment.amount
     if sale.balance <= 0:
         sale.balance = 0
@@ -175,3 +213,20 @@ def create_payment(payment: PaymentCreate, db: Session = Depends(get_db)):
         "remaining_balance": sale.balance,
         "sale_status": sale.status,
     }
+
+
+@app.patch("/cars/{car_id}")
+def update_car(car_id: int, payload: CarUpdate, db: Session = Depends(get_db)):
+    car = db.query(Car).filter(Car.id == car_id).first()
+    if not car:
+        return {"error": "Car not found"}
+
+    data = payload.model_dump(exclude_unset=True)
+
+    # Apply updates
+    for k, v in data.items():
+        setattr(car, k, v)
+
+    db.commit()
+    db.refresh(car)
+    return car
