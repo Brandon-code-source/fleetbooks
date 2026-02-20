@@ -8,6 +8,7 @@ export default function App() {
   const [cars, setCars] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [sales, setSales] = useState([]);
+  const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // tabs
@@ -73,24 +74,67 @@ export default function App() {
     is_registered: false,
   });
 
+  const [payMsg, setPayMsg] = useState("");
+  const [payErr, setPayErr] = useState("");
+  const [payForm, setPayForm] = useState({ sale_id: "", amount: "" });
+
+  function updatePayField(key, value) {
+    setPayForm((p) => ({ ...p, [key]: value }));
+  }
+  
+  async function handleAddPayment(e) {
+    e.preventDefault();
+    setPayMsg("");
+    setPayErr("");
+    
+    
+    try {
+      const payload = {
+      sale_id: Number(payForm.sale_id),
+      amount: Number(payForm.amount),
+      currency: "USD", // you can make this dynamic later
+      payment_date: new Date().toISOString().split("T")[0], // today
+      note: "Manual payment",
+    };
+
+    const res = await fetch(`${API_BASE}/payments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await res.json();
+    if (!res.ok || data?.error) throw new Error(data?.error || "Failed to add payment");
+
+    setPayMsg("Payment added ✅");
+    setPayForm({ sale_id: "", amount: "" });
+    await loadAll();
+  } catch (err) {
+    setPayErr(err.message || "Error adding payment");
+  }
+}
+
   async function loadAll() {
     setLoading(true);
     try {
-      const [carsRes, custRes, salesRes] = await Promise.all([
+      const [carsRes, custRes, salesRes, payRes] = await Promise.all([
         fetch(`${API_BASE}/cars`),
         fetch(`${API_BASE}/customers`),
         fetch(`${API_BASE}/sales`),
+        fetch(`${API_BASE}/payments`),
       ]);
 
-      const [carsData, custData, salesData] = await Promise.all([
+      const [carsData, custData, salesData, payData] = await Promise.all([
         carsRes.json(),
         custRes.json(),
         salesRes.json(),
+        payRes.json(),
       ]);
 
       setCars(Array.isArray(carsData) ? carsData : []);
       setCustomers(Array.isArray(custData) ? custData : []);
       setSales(Array.isArray(salesData) ? salesData : []);
+      setPayments(Array.isArray(payData) ? payData : []);
     } catch (e) {
       console.error(e);
     } finally {
@@ -360,6 +404,41 @@ export default function App() {
     () => cars.filter((c) => c.status === "IN_STOCK" || c.status === "ON_CREDIT"),
     [cars]
   );
+  function pillClass(status) {
+    if (status === "IN_STOCK") return "pill pill--instock";
+    if (status === "ON_CREDIT") return "pill pill--credit";
+    if (status === "SOLD") return "pill pill--sold";
+    return "pill";
+  }
+  /* payments update */
+  function totalPaidForSale(saleId) {
+    return payments
+    .filter((p) => p.sale_id === saleId)
+    .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  }
+  function remainingBalance(sale) {
+    const total = Number(sale.sale_price || 0);
+    const paid = totalPaidForSale(sale.id);
+    return total - paid;
+  }
+  function remainingClamped(sale) {
+    return Math.max(0, remainingBalance(sale));
+  }
+
+  function displaySaleStatus(sale) {
+    return remainingBalance(sale) <= 0 ? "PAID": (sale.status || "OPEN");
+  }
+
+  function saleProfit(sale) {
+    const car = cars.find(c => c.id === sale.car_id);
+    if (!car) return 0;
+    
+    const buy = Number(car.buy_price || 0);
+    const sell = Number(sale.sale_price || 0);
+    return sell - buy;
+  }
+
+  /* end of functions*/
 
   return (
     <div className="page">
@@ -408,7 +487,7 @@ export default function App() {
                       {searchMode === "cars" ? (
                         <>
                           <strong>{item.stock_number}</strong> — {item.name}{" "}
-                          <span className="pill">{item.status}</span>
+                          <span className={pillClass(item.status)}>{item.status}</span>
                         </>
                       ) : (
                         <>
@@ -656,7 +735,7 @@ export default function App() {
                      }}
                     >
                       <strong>{c.stock_number}</strong> — {c.name}{" "}
-                      <span className="pill">{c.status}</span>
+                      <span className={pillClass(c.status)}>{c.status}</span>
                       </button>
                       <button
                       className="btn"
@@ -726,7 +805,7 @@ export default function App() {
                     .map((s) => (
                       <li key={s.id} className="listItem">
                         Sale #{s.id} — {s.currency} {s.sale_price} —{" "}
-                        <span className="pill">{s.status}</span>
+                        <span className={pillClass(displaySaleStatus(s))}>{displaySaleStatus(s)}</span>
                       </li>
                     ))}
                   {sales.filter((s) => s.car_id === selectedCar.id).length === 0 && (
@@ -842,7 +921,7 @@ export default function App() {
                     .map((s) => (
                       <li key={s.id} className="listItem">
                         Sale #{s.id} — {s.currency} {s.sale_price} —{" "}
-                        <span className="pill">{s.status}</span>
+                        <span className={pillClass(displaySaleStatus(s))}>{displaySaleStatus(s)}</span>
                       </li>
                     ))}
                   {sales.filter((s) => s.customer_id === selectedCustomer.id)
@@ -856,6 +935,39 @@ export default function App() {
 
       {activeTab === "sales" && (
         <div className="cardGrid">
+          <div className="card">
+  <h2 style={{ marginTop: 0 }}>Add Payment</h2>
+
+  {payMsg && <p className="msgOk">{payMsg}</p>}
+  {payErr && <p className="msgErr">{payErr}</p>}
+
+  <form onSubmit={handleAddPayment} className="form">
+    <select
+      className="select"
+      value={payForm.sale_id}
+      onChange={(e) => updatePayField("sale_id", e.target.value)}
+      required
+    >
+      <option value="">Select Sale...</option>
+      {sales.slice().reverse().map((s) => (
+        <option key={s.id} value={s.id}>
+          Sale #{s.id} — {s.currency} {s.sale_price} — Remaining: {s.currency} {remainingBalance(s)}
+        </option>
+      ))}
+    </select>
+
+    <input
+      className="input"
+      type="number"
+      placeholder="Payment amount *"
+      value={payForm.amount}
+      onChange={(e) => updatePayField("amount", e.target.value)}
+      required
+    />
+
+    <button className="btn" type="submit">Add Payment</button>
+  </form>
+</div>
           <div className="card">
             <h2 style={{ marginTop: 0 }}>Create Sale</h2>
 
@@ -973,8 +1085,20 @@ export default function App() {
                     <li key={s.id} className="listItem">
                       <div>
                         <strong>Sale #{s.id}</strong> — {s.currency} {s.sale_price}{" "}
-                        <span className="pill">{s.status}</span>
+                        <span className={pillClass(displaySaleStatus(s))}>
+                          {displaySaleStatus(s)}
+                          {displaySaleStatus(s) === "PAID" && (
+                            <> — Profit: {s.currency} {saleProfit(s)}</>
+                          )}
+                        </span>
+                      <div  className = "small" style={{ margin:6}}>
+                        Paid: {s.currency} {totalPaidForSale(s.id)} • Remaining:{" "}
+                        <strong>
+                          {s.currency} {remainingClamped(s)}
+                        </strong>
                       </div>
+                      </div>
+
                       <div className="muted" style={{ fontSize: 12 }}>
                         customer_id: {s.customer_id} • car_id: {s.car_id} • type:{" "}
                         {s.sale_type}
