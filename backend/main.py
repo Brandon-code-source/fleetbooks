@@ -230,3 +230,35 @@ def update_car(car_id: int, payload: CarUpdate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(car)
     return car
+
+
+@app.delete("/cars/{car_id}")
+def delete_car(car_id: int, db: Session = Depends(get_db)):
+    car = db.query(Car).filter(Car.id == car_id).first()
+    if not car:
+        raise HTTPException(status_code=404, detail="Car not found")
+    db.delete(car)
+    db.commit()
+    return {"message": "Car deleted"}
+
+
+@app.delete("/customers/{customer_id}")
+def delete_customer(customer_id: int, db: Session = Depends(get_db)):
+    customer = db.query(Customer).filter(Customer.id == customer_id).first()
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found")
+
+    db.delete(customer)
+    db.commit()
+    return {"message": "Customer deleted"}
+
+
+@app.delete("/sales/{sale_id}")
+def delete_sale(sale_id: int, db: Session = Depends(get_db)):
+    sale = db.query(Sale).filter(Sale.id == sale_id).first()
+    if not sale:
+        raise HTTPException(status_code=404, detail="Sale not found")
+
+    db.delete(sale)
+    db.commit()
+    return {"message": "Sale deleted"}

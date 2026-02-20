@@ -438,6 +438,29 @@ export default function App() {
     return sell - buy;
   }
 
+  
+  async function deleteItem(url, successMessage) {
+    const ok = window.confirm("Are you sure? This cannot be undone.");
+    if (!ok) return;
+
+    try {
+      const res = await fetch(url, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        throw new Error(data?.detail || data?.error || "Delete failed");
+      }
+
+      alert(successMessage);
+      await loadAll();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+
+
+
   /* end of functions*/
 
   return (
@@ -744,6 +767,16 @@ export default function App() {
                       >
                         Edit
                         </button>
+                        <button
+                        className= "btn ghost"
+                        style={{padding: "4px 10px", frontSizee: "12px"}}
+                        onClick={() =>
+                          deleteItem(`${API_BASE}/cars/${c.id}`, "Car deleted")
+                        }
+                        >
+                          Delete
+                        </button>
+
                         </li>
                       ))}
                       </ul>
@@ -881,6 +914,15 @@ export default function App() {
                     >
                       <strong>{c.name}</strong> — {c.phone}{" "}
                       <span className="pill">{c.id_number}</span>
+                    </button>
+                    <button
+                    className="btn ghost"
+                    style={{ padding: "4px 10px", fontSize: "12px" }}
+                    onClick={() =>
+                      deleteItem(`${API_BASE}/customers/${c.id}`, "Customer deleted")
+                    }
+                    >
+                      Delete
                     </button>
                   </li>
                 ))}
@@ -1091,6 +1133,15 @@ export default function App() {
                             <> — Profit: {s.currency} {saleProfit(s)}</>
                           )}
                         </span>
+                      <button
+                      className="btn ghost"
+                      style={{ padding: "4px 10px", fontSize: "12px" }}
+                      onClick={() =>
+                        deleteItem(`${API_BASE}/sales/${s.id}`, "Sale deleted")
+                        }
+                      >
+                        Delete
+                      </button>
                       <div  className = "small" style={{ margin:6}}>
                         Paid: {s.currency} {totalPaidForSale(s.id)} • Remaining:{" "}
                         <strong>
