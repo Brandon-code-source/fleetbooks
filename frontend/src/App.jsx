@@ -53,7 +53,7 @@ export default function App() {
   const [saleErr, setSaleErr] = useState("");
   const [saleForm, setSaleForm] = useState({
     customer_id: "",
-    car_id: "",
+    car_stock_number: "",
     sale_type: "CASH", // CASH / CREDIT / SWAP / TOP_UP
     sale_price: "",
     currency: "USD",
@@ -360,9 +360,17 @@ export default function App() {
     setSaleErr("");
 
     try {
+      const car = cars.find(
+        (c) =>
+        (c.stock_number || "").trim().toUpperCase() ===
+        (saleForm.car_stock_number || "").trim().toUpperCase()
+      );
+      
+      if (!car) throw new Error("Car not found for that stock number");
+
       const payload = {
         customer_id: Number(saleForm.customer_id),
-        car_id: Number(saleForm.car_id),
+        car_id:car_id,
         sale_type: saleForm.sale_type,
         sale_price: Number(saleForm.sale_price),
         currency: saleForm.currency,
@@ -384,7 +392,7 @@ export default function App() {
       setSaleMsg("Sale created ✅");
       setSaleForm({
         customer_id: "",
-        car_id: "",
+        car_stok_number: "",
         sale_type: "CASH",
         sale_price: "",
         currency: "USD",
@@ -1033,13 +1041,13 @@ export default function App() {
 
               <select
                 className="select"
-                value={saleForm.car_id}
-                onChange={(e) => updateSaleField("car_id", e.target.value)}
+                value={saleForm.car_stock_number}
+                onChange={(e) => updateSaleField("car_stock_number", e.target.value)}
                 required
               >
                 <option value="">Select Car...</option>
                 {carsInStock.map((c) => (
-                  <option key={c.id} value={c.id}>
+                  <option key={c.id} value={c.stock_number}>
                     {c.stock_number} — {c.name} ({c.status})
                   </option>
                 ))}
